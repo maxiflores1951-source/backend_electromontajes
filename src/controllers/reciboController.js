@@ -73,10 +73,44 @@ const filtrar = async (req, res) => {
   }
 };
 
+const getById = async (req, res) => {
+  try {
+    const recibo = await reciboService.getById(req.params.codigo);
+    res.json(recibo);
+  } catch (error) {
+    if (error.message.includes('Recibo no encontrado')) {
+      return res.status(404).json({ error: error.message });
+    }
+    console.error('Error al obtener recibo:', error);
+    res.status(500).json({ error: 'Error al obtener recibo', detalles: error.message });
+  }
+};
+
+const update = async (req, res) => {
+  try {
+    const resultado = await reciboService.update(req.params.codigo, req.body, req.idPersonal);
+    res.json({
+      mensaje: 'Recibo actualizado exitosamente',
+      codigo: resultado.codigo,
+    });
+  } catch (error) {
+    if (error.message.includes('Faltan datos obligatorios')) {
+      return res.status(400).json({ error: error.message });
+    }
+    if (error.message.includes('Recibo no encontrado')) {
+      return res.status(404).json({ error: error.message });
+    }
+    console.error('Error al actualizar recibo:', error);
+    res.status(500).json({ error: 'Error al actualizar recibo', detalles: error.message });
+  }
+};
+
 module.exports = {
   create,
   getAll,
   getImpuestosPorRazon,
   getImpuestosPorFecha,
   filtrar,
+  getById,
+  update,
 };

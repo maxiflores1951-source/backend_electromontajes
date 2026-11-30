@@ -101,6 +101,48 @@ const insertFormasPago = async (connection, pagosData) => {
   await exec(query, [pagosData]);
 };
 
+const getById = async (connection, codigo) => {
+  const query = `
+    SELECT 
+      r.codigo,
+      r.fecha,
+      r.periodo_iva,
+      r.moneda,
+      r.ctz,
+      r.id_cliente,
+      
+      cli.CODCLI AS cliente_id,
+      cli.DENOMINACION AS cliente_nombre,
+      cli.CUIT AS cliente_cuit,
+
+      r.id_razonsocial,
+      rs.razon_social AS nombre_razon_social,
+
+      r.importe,
+      r.observacion,
+      r.NroCmp,
+      r.fecha_creacion,
+      r.id_creado,
+      r.id_modificado,
+      r.fecha_modificacion,
+
+      mon.nombre AS nombre_moneda,
+      
+      de.id AS empresa_id,
+      de.razon_social AS empresa_razon_social,
+      de.cuit AS empresa_cuit
+    FROM recibo r
+    JOIN clientes cli ON cli.CODCLI = r.id_cliente
+    JOIN razones_sociales rs ON rs.id = r.id_razonsocial
+    JOIN moneda mon ON r.moneda = mon.codigo
+    JOIN datos_empresa de ON de.id = r.id_razonsocial
+    WHERE r.codigo = ?
+  `;
+  const exec = connection ? connection.query.bind(connection) : db.query;
+  const [rows] = await exec(query, [codigo]);
+  return rows[0] || null;
+};
+
 const getRecibos = async (connection) => {
   const query = `
     SELECT 
@@ -414,6 +456,56 @@ const getImpuestosPorFecha = async (desdeCompleto, hastaCompleto) => {
   return rows;
 };
 
+const update = async (connection, codigo, data) => {
+  const {
+    fecha,
+    periodo_iva,
+    moneda,
+    ctz,
+    id_cliente,
+    id_razonsocial,
+    importe,
+    observacion,
+    NroCmp,
+    id_modificado,
+  } = data;
+
+  const query = `
+    UPDATE recibo SET
+      fecha = ?, periodo_iva = ?, moneda = ?, ctz = ?,
+      id_cliente = ?, id_razonsocial = ?, importe = ?,
+      observacion = ?, NroCmp = ?, id_modificado = ?,
+      fecha_modificacion = CURRENT_TIMESTAMP()
+    WHERE codigo = ?
+  `;
+  const values = [
+    fecha, periodo_iva, moneda, ctz || 1,
+    id_cliente, id_razonsocial, importe,
+    observacion || null, NroCmp, id_modificado || null,
+    codigo,
+  ];
+  const exec = connection ? connection.query.bind(connection) : db.query;
+  await exec(query, values);
+};
+
+const deleteDetalleByRecibo = async (connection, codigoRecibo) => {
+  const query = `DELETE FROM detalle_recibo WHERE codigo_recibo = ?`;
+  const exec = connection ? connection.query.bind(connection) : db.query;
+  await exec(query, [codigoRecibo]);
+};
+
+const deleteOtrosImpuestosByRecibo = async (connection, codigoRecibo) => {
+  const query = `DELETE FROM otros_impuestos_recibo WHERE codigo_recibo = ?`;
+  const exec = connection ? connection.query.bind(connection) : db.query;
+  await exec(query, [codigoRecibo]);
+};
+
+const deleteFormasPagoByRecibo = async (connection, codigoRecibo) => {
+  const query = `DELETE FROM formas_pago_recibo WHERE codigo_recibo = ?`;
+  const exec = connection ? connection.query.bind(connection) : db.query;
+  await exec(query, [codigoRecibo]);
+};
+
 module.exports = {
   getUltimoCodigo,
   insert,
@@ -431,4 +523,10 @@ module.exports = {
   getPagos,
   getImpuestosPorRazon,
   getImpuestosPorFecha,
+  getById,
+  insert,
+  update,
+  deleteDetalleByRecibo,
+  deleteOtrosImpuestosByRecibo,
+  deleteFormasPagoByRecibo,
 };

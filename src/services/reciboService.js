@@ -229,6 +229,27 @@ const getImpuestosPorFecha = async (desde, hasta) => {
   return await reciboModel.getImpuestosPorFecha(desdeCompleto, hastaCompleto);
 };
 
+const getById = async (codigo) => {
+  const connection = await db.getConnection();
+  try {
+    const recibo = await reciboModel.getById(connection, codigo);
+    if (!recibo) {
+      throw new Error('Recibo no encontrado');
+    }
+
+    const facturas = await reciboModel.getFacturasDetalle(connection, recibo.codigo);
+    const notasCredito = await reciboModel.getNotasCreditoDetalle(connection, recibo.codigo);
+
+    recibo.comprobantes = [...facturas, ...notasCredito];
+    recibo.otros_impuestos = await reciboModel.getImpuestos(connection, recibo.codigo);
+    recibo.formas_pago = await reciboModel.getPagos(connection, recibo.codigo);
+
+    return recibo;
+  } finally {
+    connection.release();
+  }
+};
+
 const filtrar = async (desde, hasta) => {
   if (!desde || !hasta) {
     throw new Error('Faltan las fechas desde y hasta');
@@ -262,10 +283,187 @@ const filtrar = async (desde, hasta) => {
   }
 };
 
+const update = async (codigo, data, idPersonal) => {
+  const {
+    fecha,
+    moneda,
+    ctz,
+    id_cliente,
+    id_razonsocial,
+    importe,
+    observacion,
+    NroCmp,
+    detalle,
+    otrosimpuestos,
+    formasDePago,
+  } = data;
+
+  if (!fecha || !moneda || !id_cliente || !id_razonsocial || !importe || !NroCmp) {
+    throw new Error('Faltan datos obligatorios en el recibo');
+  }
+
+  const connection = await db.getConnection();
+
+  try {
+    await connection.beginTransaction();
+
+    // 1. Obtener detalles existentes para revertir sus saldos
+    const existingDetalles = await reciboModel.getFacturasDetalle(connection, codigo);
+    const existingNotasCredito = await reciboModel.getNotasCreditoDetalle(connection, codigo);
+    const allExistingDetalles = [...existingDetalles, ...existingNotasCredito];
+
+    // Revertir saldos de comprobantes existentes
+    for (const existing of allExistingDetalles) {
+      const pagoNum = parseFloat(existing.importe || 0);
+      if (pagoNum > 0) {
+        let tabla = existing.tipo_comprobante === 'nota_credito' ? 'nota_credito_venta' : 'factura_venta';
+        const rows = await reciboModel.getComprobanteSaldo(connection, tabla, existing.codigo);
+        if (rows.length > 0) {
+          const saldoActual = parseFloat(rows[0].saldo || 0);
+          const nuevoSaldo = saldoActual + pagoNum;
+          await reciboModel.updateComprobanteSaldo(
+            connection,
+            tabla,
+            nuevoSaldo,
+            nuevoSaldo <= 0 ? 1 : 0,
+            existing.codigo
+          );
+        }
+      }
+    }
+
+    // 2. Eliminar detalles, impuestos y pagos antiguos
+    await reciboModel.deleteDetalleByRecibo(connection, codigo);
+    await reciboModel.deleteOtrosImpuestosByRecibo(connection, codigo);
+    await reciboModel.deleteFormasPagoByRecibo(connection, codigo);
+
+    // 3. Actualizar cabecera del recibo
+    const periodo_iva = fecha.substring(0, 7);
+    await reciboModel.update(connection, codigo, {
+      fecha,
+      periodo_iva,
+      moneda,
+      ctz,
+      id_cliente,
+      id_razonsocial,
+      importe,
+      observacion,
+      NroCmp,
+      id_modificado: idPersonal || null,
+    });
+
+    // 4. Insertar nuevos detalles
+    if (detalle && detalle.length > 0) {
+      const detalleData = [];
+      for (const item of detalle) {
+        const pagoNum = parseFloat(item.pago.toString().replace(/\./g, '').replace(',', '.'));
+
+        if (isNaN(pagoNum) || pagoNum <= 0) {
+          throw new Error(`El pago de la factura ${item.codigo_factura_venta || item.codigo_nota_credito} es inválido o está vacío`);
+        }
+
+        let codigo = item.codigo_factura_venta || item.codigo_nota_credito;
+
+        if (!codigo) {
+          throw new Error('Falta código de comprobante en el detalle');
+        }
+
+        if (codigo.startsWith('NCV')) {
+          detalleData.push([
+            codigo,
+            null,
+            codigo,
+            pagoNum,
+          ]);
+        } else if (codigo.startsWith('FV')) {
+          detalleData.push([
+            codigo,
+            codigo,
+            null,
+            pagoNum,
+          ]);
+        } else {
+          throw new Error(`Código de comprobante no reconocido: ${codigo}`);
+        }
+      }
+
+      await reciboModel.insertDetalle(connection, detalleData);
+
+      // Aplicar saldos de los nuevos detalles
+      for (const item of detalle) {
+        const pagoNum = parseFloat(item.pago.toString().replace(/\./g, '').replace(',', '.'));
+        let codigo = item.codigo_factura_venta || item.codigo_nota_credito;
+        let tabla = '';
+
+        if (codigo.startsWith('NCV')) {
+          tabla = 'nota_credito_venta';
+        } else if (codigo.startsWith('FV')) {
+          tabla = 'factura_venta';
+        } else {
+          throw new Error(`Código de comprobante no reconocido: ${codigo}`);
+        }
+
+        const rows = await reciboModel.getComprobanteSaldo(connection, tabla, codigo);
+        if (rows.length > 0) {
+          const saldoActual = parseFloat(rows[0].saldo || 0);
+          const nuevoSaldo = saldoActual - pagoNum;
+          await reciboModel.updateComprobanteSaldo(
+            connection,
+            tabla,
+            nuevoSaldo,
+            nuevoSaldo <= 0 ? 1 : 0,
+            codigo
+          );
+        }
+      }
+    }
+
+    // 5. Insertar nuevos impuestos
+    if (otrosimpuestos && otrosimpuestos.length > 0) {
+      const impuestosData = otrosimpuestos.map(({ 
+        codigo_impuesto, 
+        valor,
+        tipo_retencion,
+        fecha_retencion,
+        numero_retencion
+      }) => [
+        codigo,
+        codigo_impuesto,
+        parseFloat(valor),
+        tipo_retencion || null,
+        formatearFechaParaBD(fecha_retencion),
+        numero_retencion || null,
+      ]);
+      await reciboModel.insertOtrosImpuestos(connection, impuestosData);
+    }
+
+    // 6. Insertar nuevas formas de pago
+    if (formasDePago && formasDePago.length > 0) {
+      const pagosData = formasDePago.map(({ codigo_valor, fecha, importe }) => [
+        codigo,
+        codigo_valor,
+        fecha,
+        parseFloat(importe),
+      ]);
+      await reciboModel.insertFormasPago(connection, pagosData);
+    }
+
+    await connection.commit();
+    return { codigo };
+  } catch (err) {
+    await connection.rollback();
+    throw err;
+  } finally {
+    connection.release();
+  }
+};
+
 module.exports = {
   create,
   getAll,
   getImpuestosPorRazon,
   getImpuestosPorFecha,
   filtrar,
+  getById,
+  update,
 };
