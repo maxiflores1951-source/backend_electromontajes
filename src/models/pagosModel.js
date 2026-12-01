@@ -164,12 +164,16 @@ const getOrdenesPago = async (connection) => {
       op.importe,
       op.fecha_creacion,
       op.id_creado AS id_personal,
-      p.NOMBRE AS nombre_creador
+      p.NOMBRE AS nombre_creador,
+      op.id_modificado,
+      op.fecha_modificacion,
+      pm.NOMBRE AS nombre_modificador
     FROM orden_pago op
     JOIN proveedor prov ON prov.Cod_Proveedor = op.id_proveedor
     JOIN razones_sociales rs ON rs.id = op.id_razonsocial
     JOIN moneda mon ON mon.codigo = op.moneda
     JOIN personal p ON p.ID = op.id_creado
+    LEFT JOIN personal pm ON pm.ID = op.id_modificado
     ORDER BY op.fecha_creacion DESC
   `;
   const [rows] = await connection.query(query);
@@ -294,7 +298,9 @@ const getOrdenesPagoByProveedor = async (idProveedor, idRazonSocial) => {
       rs.razon_social AS razon_social_empresa,
       rs.cuil AS cuit_razon_social,
       op.importe,
-      op.fecha_creacion
+      op.fecha_creacion,
+      op.id_modificado,
+      op.fecha_modificacion
     FROM orden_pago op
     JOIN proveedor prov ON prov.Cod_Proveedor = op.id_proveedor
     JOIN razones_sociales rs ON rs.id = op.id_razonsocial
