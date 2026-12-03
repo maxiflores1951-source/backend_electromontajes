@@ -38,7 +38,8 @@ const create = async (data) => {
     detalle,
     denominacion,
     tipo_presupuesto,
-    estado
+    estado,
+    id_creado
   } = data;
 
   if (!fecha || !moneda || !id_cliente || !id_razonsocial || !importe) {
@@ -75,7 +76,8 @@ const create = async (data) => {
           condiciones_oferta,
           estado,
           denominacion,
-          tipo_presupuesto
+          tipo_presupuesto,
+          id_creado
         });
         break;
       } catch (err) {

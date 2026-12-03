@@ -26,8 +26,8 @@ const insertPresupuesto = async (connection, params) => {
       moneda, ctz, id_servicio, id_cliente, id_contacto,
       id_razonsocial, importe, importe_sin_iva, iva21, observacion,
       validez_oferta, condiciones_oferta, estado, denominacion,
-      tipo_presupuesto, saldo, saldo_iva, saldo_sin_iva
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? )`;
+      tipo_presupuesto, saldo, saldo_iva, saldo_sin_iva, id_creado
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? )`;
 
   const values = [
     codigoPresupuesto,
@@ -51,7 +51,8 @@ const insertPresupuesto = async (connection, params) => {
     tipo_presupuesto ? 1 : 0,
     importe,
     importe,
-    importe_sin_iva
+    importe_sin_iva,
+    id_creado || null
   ];
 
   await connection.query(query, values);
@@ -244,7 +245,7 @@ const updatePresupuesto = async (connection, codigo, data) => {
     observacion, importe, importe_sin_iva, iva21,
     estado, denominacion, id_cliente, id_razonsocial,
     id_contacto, tipo_presupuesto, validez_oferta,
-    condiciones_oferta
+    condiciones_oferta, id_modificado
   } = data;
 
   const query = `
@@ -269,7 +270,8 @@ const updatePresupuesto = async (connection, codigo, data) => {
       condiciones_oferta = COALESCE(?, condiciones_oferta),
       estado = COALESCE(?, estado),
       denominacion = COALESCE(?, denominacion),
-      tipo_presupuesto = COALESCE(?, tipo_presupuesto)
+      tipo_presupuesto = COALESCE(?, tipo_presupuesto),
+      id_modificado = COALESCE(?, id_modificado)
     WHERE codigo = ?
   `;
 
@@ -282,6 +284,7 @@ const updatePresupuesto = async (connection, codigo, data) => {
     observacion, validez_oferta, condiciones_oferta,
     estado, denominacion,
     tipo_presupuesto ? 1 : 0,
+    id_modificado || null,
     codigo
   ]);
 };
